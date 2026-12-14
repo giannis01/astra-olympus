@@ -174,7 +174,14 @@ if (!save.daily || typeof save.daily !== 'object') save.daily = {};
 if (!Array.isArray(save.models)) save.models = [];
 if (save.model && save.models.indexOf(save.model) < 0) save.model = '';
 function findId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i]; return list[0]; }
-function adsEnabled() { return !save.noAds; } /* hook for future optional ads */
+/* Android app (Google Play build) sets this in its user agent. Real payments and ads are not connected yet,
+   so inside the app the paid shop and the placeholder ad stay hidden until a real store or ad wrapper is added. */
+var APP = /AstraOlympusAndroid/.test(navigator.userAgent || '');
+function storeHidden() { return APP && !(window.AstraOlympusStore && typeof window.AstraOlympusStore.buy === 'function'); }
+function adsEnabled() { /* hook for future optional ads */
+  if (APP && !(window.AstraOlympusAds && typeof window.AstraOlympusAds.showRewarded === 'function')) return false;
+  return !save.noAds;
+}
 function grantProduct(id) {
   var pr = findId(PRODUCTS, id);
   if (pr.id !== id) return false;
@@ -1779,8 +1786,11 @@ function drawTitle() {
   addBtn({ x: 60, y: 344, w: 240, h: 52, label: 'DAILY CHALLENGE', col: '#ff3df0',
            sub: done ? 'Done today. Best ' + (rec.best | 0).toLocaleString('en-US') : daily.goal.text + ' for +' + daily.reward + ' coins',
            act: function () { go('daily'); } });
+  if (storeHidden()) addBtn({ x: 60, y: 408, w: 240, h: 46, label: 'HANGAR', col: '#ffb627', act: function () { go('hangar'); } });
+  else {
   addBtn({ x: 60, y: 408, w: 116, h: 46, label: 'HANGAR', col: '#ffb627', act: function () { go('hangar'); } });
   addBtn({ x: 184, y: 408, w: 116, h: 46, label: 'SHOP', col: '#a6ff3d', act: function () { shopNotice = null; go('shop'); } });
+  }
   addBtn({ x: 60, y: 464, w: 116, h: 40, label: 'RANKS', col: '#ffd23d', size: 13, act: function () { go('ranks'); syncScore(); loadBoard(lbTab, true); } });
   addBtn({ x: 184, y: 464, w: 116, h: 40, label: 'HOW TO PLAY', col: '#8a5cff', size: 13, act: function () { go('howto'); } });
   txt('BEST  ' + String(hi).padStart(6, '0'), W / 2, 528, 14, '#ffd23d', 'center', 700);
@@ -2239,6 +2249,15 @@ window.addEventListener('keyup', function (e) {
   if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
   else if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
 });
+/* Android back button (called by the Play app). Returns false when the app should close. */
+window.AstraOlympusBack = function () {
+  if (profEl) { var pcb = document.getElementById('pcancel'); if (pcb) pcb.click(); return true; }
+  if (state === 'title') return false;
+  if (state === 'play') { togglePause(); return true; }
+  if (state === 'over') { go('title'); return true; }
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' }));
+  return true;
+};
 document.addEventListener('visibilitychange', function () { if (document.hidden && state === 'play') togglePause(); });
 window.addEventListener('pagehide', function () { if (state === 'play') togglePause(); });
 
