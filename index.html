@@ -200,7 +200,7 @@ function upLv(id) { return save.up[id] | 0; }
 /* ---------- online leaderboard (Supabase) ---------- */
 /* Fill in the project URL and the public "anon" / "publishable" key. Both are meant to be public.
    Never put a service_role or secret key here. */
-var LB = { url: '', key: '' };
+var LB = { url: 'https://slhdozswlbjzqidalwax.supabase.co', key: 'sb_publishable_ZmpGNKmtUbCjNX7exBRVHA_D7f6U2rx' };
 if (window.ASTRA_LB && window.ASTRA_LB.url) LB = window.ASTRA_LB;
 function lbReady() { return !!(LB.url && LB.key && window.fetch); }
 function newId() {
