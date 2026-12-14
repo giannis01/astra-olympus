@@ -27,6 +27,16 @@ body{margin:0;box-sizing:border-box;background:var(--bg);color:var(--ink);font-f
 #stage{height:100%;height:calc(100vh - 16px);height:calc(100dvh - 16px);min-height:480px;display:flex;align-items:center;justify-content:center}
 #err{position:fixed;left:8px;right:8px;bottom:8px;padding:8px 10px;border-radius:8px;background:#3a0a1a;color:#ffd0d8;font:13px/1.35 system-ui,sans-serif;display:none;z-index:9;white-space:pre-wrap}
 canvas{display:block;touch-action:none;border-radius:14px;background:#0a0630;box-shadow:0 0 0 2px var(--edge),0 0 40px var(--glow);outline:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+#prof{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(5,3,20,.82);padding:16px}
+#prof form{width:100%;max-width:320px;background:#120a3a;border:2px solid #ffd23d;border-radius:16px;padding:18px;box-shadow:0 0 40px rgba(255,210,61,.25);font-family:"Chakra Petch",system-ui,sans-serif}
+#prof h2{margin:0 0 12px;font-size:20px;color:#ffd23d;text-align:center;letter-spacing:.5px}
+#prof label{display:block;font-size:13px;color:#b9b3e8;margin:10px 0 4px}
+#prof input,#prof select{width:100%;box-sizing:border-box;font-size:16px;padding:10px;border-radius:10px;border:2px solid #8a5cff;background:#07051a;color:#f2f0ff;font-family:inherit}
+#prof .hint{font-size:12px;color:#8f86c9;margin:12px 0 0;line-height:1.35}
+#prof .msg{font-size:13px;color:#ff5d73;min-height:16px;margin:6px 0}
+#prof .row{display:flex;gap:10px}
+#prof button{flex:1;font:700 15px "Chakra Petch",system-ui,sans-serif;padding:12px;border-radius:12px;border:2px solid #8a5cff;background:#10082e;color:#8a5cff}
+#prof button.pri{background:#ffd23d;border-color:#ffd23d;color:#07051a}
 </style>
 
 <div id="err" role="alert"></div>
@@ -187,6 +197,114 @@ function purchase(id) {
 window.AstraOlympus = { grantProduct: grantProduct, products: PRODUCTS }; /* for a future store wrapper */
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 function upLv(id) { return save.up[id] | 0; }
+/* ---------- online leaderboard (Supabase) ---------- */
+/* Fill in the project URL and the public "anon" / "publishable" key. Both are meant to be public.
+   Never put a service_role or secret key here. */
+var LB = { url: '', key: '' };
+if (window.ASTRA_LB && window.ASTRA_LB.url) LB = window.ASTRA_LB;
+function lbReady() { return !!(LB.url && LB.key && window.fetch); }
+function newId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  var b = new Uint8Array(16);
+  if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(b); else for (var i = 0; i < 16; i++) b[i] = (Math.random() * 256) | 0;
+  b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  var h = ''; for (var j = 0; j < 16; j++) { h += (b[j] + 256).toString(16).slice(1); if (j === 3 || j === 5 || j === 7 || j === 9) h += '-'; }
+  return h;
+}
+var COUNTRY_CODES = ('AD AE AF AG AI AL AM AO AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ ' +
+  'DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GT GU GW GY HK HN HR HT HU ID IE IL IM IN IQ IR IS IT JE JM JO JP ' +
+  'KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ ' +
+  'OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TG TH TJ TK TL TM TN TO TR TT TV TW TZ ' +
+  'UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW').split(' ');
+var regionNames = null;
+try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) {}
+function countryName(cc) { try { return (regionNames && regionNames.of(cc)) || cc; } catch (e) { return cc; } }
+function flag(cc) { return /^[A-Z]{2}$/.test(cc || '') ? String.fromCodePoint(127397 + cc.charCodeAt(0), 127397 + cc.charCodeAt(1)) : ''; }
+function detectCountry() {
+  var langs = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || '']);
+  for (var i = 0; i < langs.length; i++) { var m = /[-_]([A-Za-z]{2})(\b|$)/.exec(langs[i] || ''); if (m && COUNTRY_CODES.indexOf(m[1].toUpperCase()) >= 0) return m[1].toUpperCase(); }
+  var tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+  var TZ = { 'Europe/Athens': 'GR', 'Asia/Nicosia': 'CY', 'Europe/London': 'GB', 'Europe/Berlin': 'DE', 'Europe/Paris': 'FR', 'Europe/Rome': 'IT', 'Europe/Madrid': 'ES', 'Europe/Amsterdam': 'NL', 'Europe/Istanbul': 'TR', 'Europe/Sofia': 'BG', 'Europe/Bucharest': 'RO', 'Australia/Sydney': 'AU', 'Australia/Melbourne': 'AU', 'America/New_York': 'US', 'America/Chicago': 'US', 'America/Los_Angeles': 'US', 'America/Toronto': 'CA' };
+  return TZ[tz] || 'GR';
+}
+function cleanName(s) { return String(s || '').replace(/[^\p{L}\p{N} _.\-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16); }
+if (!save.pid) save.pid = newId();
+if (!save.psec) save.psec = newId();
+if (!save.pname) save.pname = 'PILOT ' + save.pid.replace(/-/g, '').slice(-4).toUpperCase();
+if (!save.pcc || COUNTRY_CODES.indexOf(save.pcc) < 0) save.pcc = detectCountry();
+if (!(save.lbBest >= 0)) save.lbBest = Math.max(0, hi | 0);
+if (!(save.lbLvl >= 1)) save.lbLvl = 1;
+if (!(save.lbSent >= 0)) save.lbSent = -1;
+persist();
+function lbCall(fn, body) {
+  var h = { 'apikey': LB.key, 'Content-Type': 'application/json' };
+  if (/^eyJ/.test(LB.key)) h.Authorization = 'Bearer ' + LB.key; /* legacy anon keys are JWTs */
+  var ctl = window.AbortController ? new AbortController() : null, tm = ctl ? setTimeout(function () { ctl.abort(); }, 9000) : 0;
+  return fetch(LB.url.replace(/\/+$/, '') + '/rest/v1/rpc/' + fn, { method: 'POST', headers: h, body: JSON.stringify(body), signal: ctl ? ctl.signal : undefined })
+    .then(function (r) { clearTimeout(tm); if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then(function (t) { return t ? JSON.parse(t) : null; });
+}
+var lbTab = 'world', lbData = {}, lbSync = '', lbSyncing = false, lbProfileDirty = false;
+function lbKey(tab) { return tab === 'world' ? 'world' : 'cc:' + save.pcc; }
+function loadBoard(tab, force) {
+  var k = lbKey(tab), cur = lbData[k];
+  if (!lbReady()) { lbData[k] = { status: 'off' }; return; }
+  if (cur && !force && (cur.status === 'loading' || (cur.status === 'ok' && Date.now() - cur.at < 30000))) return;
+  lbData[k] = { status: 'loading', top: cur && cur.top, me: cur && cur.me };
+  lbCall('get_board', { p_country: tab === 'world' ? null : save.pcc, p_pid: save.pid }).then(function (d) {
+    lbData[k] = { status: 'ok', at: Date.now(), top: (d && d.top) || [], me: d && d.me };
+  }).catch(function () { lbData[k] = { status: 'err', top: cur && cur.top, me: cur && cur.me }; });
+}
+/* sends the player's best score (and current name / country) whenever it is newer than what the server has */
+function syncScore() {
+  if (!lbReady() || lbSyncing) return;
+  if (save.lbBest <= save.lbSent && !lbProfileDirty) return;
+  lbSyncing = true; lbSync = 'sending';
+  var sent = save.lbBest, dirty = lbProfileDirty;
+  lbCall('submit_score', { p_pid: save.pid, p_secret: save.psec, p_name: save.pname, p_country: save.pcc, p_score: sent, p_level: save.lbLvl })
+    .then(function () {
+      lbSyncing = false; lbSync = 'sent'; save.lbSent = Math.max(save.lbSent, sent); if (dirty) lbProfileDirty = false; persist();
+      lbData = {}; if (state === 'ranks') loadBoard(lbTab, true);
+      if (save.lbBest > save.lbSent || lbProfileDirty) syncScore();
+    })
+    .catch(function () { lbSyncing = false; lbSync = 'err'; });
+}
+function recordBest(sc, lv) {
+  if (sc > save.lbBest) { save.lbBest = sc; save.lbLvl = lv; persist(); }
+  syncScore();
+}
+/* profile form: a real HTML form so the phone keyboard works */
+var profEl = null;
+function openProfile(onDone) {
+  if (profEl) return;
+  kbNav = false;
+  var wrap = document.createElement('div');
+  wrap.id = 'prof';
+  wrap.innerHTML = '<form><h2>PILOT PROFILE</h2>' +
+    '<label for="pn">Nickname</label><input id="pn" maxlength="16" autocomplete="nickname" autocapitalize="characters" spellcheck="false">' +
+    '<label for="pc">Country</label><select id="pc"></select>' +
+    '<p class="hint">Your nickname and flag are shown publicly on the leaderboard. Use a nickname, not your real full name.</p>' +
+    '<p class="msg" id="pmsg"></p>' +
+    '<div class="row"><button type="button" id="pcancel">CANCEL</button><button type="submit" class="pri">SAVE</button></div></form>';
+  document.body.appendChild(wrap); profEl = wrap;
+  var nm = wrap.querySelector('#pn'), cs = wrap.querySelector('#pc');
+  nm.value = save.pname;
+  COUNTRY_CODES.map(function (c) { return [c, countryName(c)]; }).sort(function (a, b) { return a[1].localeCompare(b[1]); }).forEach(function (c) {
+    var o = document.createElement('option'); o.value = c[0]; o.textContent = flag(c[0]) + '  ' + c[1]; cs.appendChild(o);
+  });
+  cs.value = save.pcc;
+  function close() { if (profEl) { profEl.parentNode.removeChild(profEl); profEl = null; } try { cv.focus(); } catch (e) {} }
+  wrap.querySelector('#pcancel').onclick = close;
+  wrap.querySelector('form').onsubmit = function (ev) {
+    ev.preventDefault();
+    var n = cleanName(nm.value);
+    if (n.length < 2) { wrap.querySelector('#pmsg').textContent = 'Use 2 to 16 letters or numbers.'; return; }
+    var changed = n !== save.pname || cs.value !== save.pcc;
+    save.pname = n; save.pcc = cs.value; persist();
+    if (changed) { lbProfileDirty = true; lbData = {}; syncScore(); loadBoard(lbTab, true); }
+    close(); if (onDone) onDone();
+  };
+}
 function shipDef(id) { for (var i = 0; i < SHIPS.length; i++) if (SHIPS[i].id === (id || save.ship)) return SHIPS[i]; return SHIPS[0]; }
 function todayKey() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function dayBefore(k) { var p = k.split('-'), d = new Date(+p[0], +p[1] - 1, +p[2] - 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -272,10 +390,10 @@ function setupLevel() {
     startCine();
   } else {
     boss = null;
-    var cols = Math.min(9, 5 + Math.floor((level - 1) / 3)), rows = Math.min(6, 3 + Math.floor((level - 1) / 5));
-    form = { x: (W - (cols - 1) * 36) / 2, y: 92 + Math.min(36, (level - 1) * 2), sx: 36, sy: 32, dir: 1,
-             base: (22 + 60 * ramp(14)) * (hasMod('rush') ? 1.3 : 1), total: cols * rows };
-    var tough1 = clamp(Math.floor((level - 4) / 3), 0, 3), tough2 = clamp(Math.floor((level - 12) / 4), 0, 3);
+    var cols = Math.min(8, 5 + Math.floor((level - 1) / 3)), rows = Math.min(5, 3 + Math.floor((level - 1) / 6));
+    form = { x: (W - (cols - 1) * 36) / 2, y: 92 + Math.min(24, (level - 1) * 1.5), sx: 36, sy: 32, dir: 1,
+             base: (22 + 44 * ramp(18)) * (hasMod('rush') ? 1.3 : 1), total: cols * rows };
+    var tough1 = clamp(Math.floor((level - 4) / 4), 0, 2), tough2 = clamp(Math.floor((level - 16) / 6), 0, 2);
     aliens = [];
     for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
       var hp2 = 1 + (r < tough1 ? 1 : 0) + (r < tough2 ? 1 : 0);
@@ -500,6 +618,7 @@ function bossAttack(bs, sp, kk) {
 function gameOver() {
   state = 'over'; stateT = 0; sel = 0;
   if (score > hi) { hi = score; try { localStorage.setItem('neonArmadaHi', String(hi)); } catch (e) {} }
+  if (mode === 'normal') recordBest(score, level);
   var fromScore = Math.floor(score / 400), dailyBonus = 0;
   if (mode === 'daily') {
     checkDaily();
@@ -561,7 +680,7 @@ function killAlien(a) {
   if (a.kind === 'split') {
     for (var s2 = -1; s2 <= 1; s2 += 2) {
       aliens.push({ c: -1, r: -1, hp: 1, max: 1, type: 5, col: a.col, flash: 0, dead: false, kind: 'mini', mode: 'mini',
-                    sh: 0, shMax: 0, sflash: 0, sc: 0.62, rot: 0, fx: p.x + s2 * 8, fy: p.y, vx: s2 * rnd(70, 110), vy: 55 + 50 * ramp(14), t: Math.random() * 3 });
+                    sh: 0, shMax: 0, sflash: 0, sc: 0.62, rot: 0, fx: p.x + s2 * 8, fy: p.y, vx: s2 * rnd(70, 110), vy: 50 + 40 * ramp(18), t: Math.random() * 3 });
     }
     burst(p.x, p.y, '#ffffff', 6, 120);
     tone(420, 0.1, 'square', 0.03, 260, 0.03);
@@ -637,10 +756,10 @@ function graze(eb) {
 }
 function launchDive(a) {
   var pp = apos(a);
-  a.mode = 'dive'; a.fx = pp.x; a.fy = pp.y; a.vx = 0; a.vy = 140 + 110 * ramp(14); a.t = 0;
+  a.mode = 'dive'; a.fx = pp.x; a.fy = pp.y; a.vx = 0; a.vy = 130 + 90 * ramp(18); a.t = 0;
   tone(900, 0.35, 'triangle', 0.035, -650);
   if (Math.random() < chance(6, 8)) {
-    var dx = P.x - pp.x, dy = P.y - pp.y, len = Math.sqrt(dx * dx + dy * dy) || 1, sp = 170 + 110 * ramp(14);
+    var dx = P.x - pp.x, dy = P.y - pp.y, len = Math.sqrt(dx * dx + dy * dy) || 1, sp = 160 + 90 * ramp(18);
     enemyShot(pp.x, pp.y + 10, dx / len * sp, dy / len * sp, a.col, 4);
   }
 }
@@ -758,7 +877,7 @@ function update(dt) {
   /* aliens */
   if (aliens.length && form) {
     var alive = aliens.length;
-    var spd = form.base * (1 + 1.4 * clamp(1 - alive / form.total, 0, 1));
+    var spd = form.base * (1 + 1.2 * clamp(1 - alive / form.total, 0, 1));
     form.x += form.dir * spd * dt;
     var minX = 1e9, maxX = -1e9, maxY = -1e9, nForm = 0;
     for (var a = 0; a < aliens.length; a++) {
@@ -771,7 +890,7 @@ function update(dt) {
       if (ax < minX) minX = ax; if (ax > maxX) maxX = ax; if (ay > maxY) maxY = ay;
     }
     if (nForm) {
-      var drop = 12 + 8 * ramp(14);
+      var drop = 10 + 5 * ramp(18);
       if (maxX + 14 > W - 6 && form.dir > 0) { form.dir = -1; form.y += drop; form.x -= (maxX + 14) - (W - 6); }
       else if (minX - 14 < 6 && form.dir < 0) { form.dir = 1; form.y += drop; form.x += 6 - (minX - 14); }
       if (maxY + 12 >= P.y - 10) { lives = 0; combo = 0; comboT = 0; burst(P.x, P.y, '#27e8ff', 30, 240); shake = 0.6; offerRevive(); return; }
@@ -781,14 +900,14 @@ function update(dt) {
     if (level >= 2 && levelClearT <= 0) {
       diveT -= dt;
       if (diveT <= 0) {
-        diveT = (4 - 2.6 * ramp(14)) * rnd(0.7, 1.3);
+        diveT = (4 - 2.2 * ramp(18)) * rnd(0.7, 1.3);
         var diving = 0, cands = [];
         for (var dv = 0; dv < aliens.length; dv++) {
           var da = aliens[dv];
           if (da.mode === 'dive' || da.mode === 'ret') diving++;
           else if (da.mode === 'form' && da.kind === 'diver') cands.push(da);
         }
-        if (cands.length && diving < 1 + (level >= 10 ? 1 : 0) + (level >= 18 ? 1 : 0)) launchDive(cands[(Math.random() * cands.length) | 0]);
+        if (cands.length && diving < 1 + (level >= 12 ? 1 : 0) + (level >= 24 ? 1 : 0)) launchDive(cands[(Math.random() * cands.length) | 0]);
       }
     }
 
@@ -824,10 +943,10 @@ function update(dt) {
 
     eT -= dt;
     if (eT <= 0) {
-      eT = (1.4 - 0.9 * ramp(14)) * rnd(0.6, 1.4) / (hasMod('storm') ? 1.4 : 1);
+      eT = (1.4 - 0.8 * ramp(18)) * rnd(0.6, 1.4) / (hasMod('storm') ? 1.4 : 1);
       var shooters = aliens.filter(function (u) { return u.mode === 'form'; });
-      var shots = shooters.length ? 1 + (Math.random() < chance(8, 12) ? 1 : 0) + (Math.random() < chance(22, 15) ? 1 : 0) : 0;
-      var sp = 160 + 150 * ramp(14);
+      var shots = shooters.length ? 1 + (Math.random() < chance(10, 20) ? 1 : 0) + (Math.random() < chance(30, 20) ? 1 : 0) : 0;
+      var sp = 160 + 120 * ramp(18);
       for (var k = 0; k < shots; k++) {
         for (var tries = 0; tries < 6; tries++) {
           var pick = shooters[(Math.random() * shooters.length) | 0], lowest = true;
@@ -891,7 +1010,7 @@ function update(dt) {
       bs.bolts = bs.bolts.filter(function (q) { return !q.done; });
       bs.fireT -= dt;
       if (bs.fireT <= 0) {
-        var bsp = Math.min(260, 150 + 9 * (bs.n - 1) + bs.phase * 12), kk = Math.max(0.6, 1 - 0.05 * (bs.n - 1));
+        var bsp = Math.min(230, 150 + 6 * (bs.n - 1) + bs.phase * 12), kk = Math.max(0.7, 1 - 0.03 * (bs.n - 1));
         bossAttack(bs, bsp, kk);
       }
     }
@@ -1601,7 +1720,7 @@ function wrapTxt(str, x, y, maxW, lh, size, col, align) {
 }
 /* ---------- menus: buttons work with touch, mouse and arrow keys ---------- */
 var btns = [], sel = 0, kbNav = false, hangarTab = 'up';
-var MENU_STATES = { title: 1, howto: 1, hangar: 1, daily: 1, shop: 1, over: 1, paused: 1, revive: 1, ad: 1 };
+var MENU_STATES = { title: 1, ranks: 1, howto: 1, hangar: 1, daily: 1, shop: 1, over: 1, paused: 1, revive: 1, ad: 1 };
 function go(st) { state = st; stateT = 0; sel = 0; }
 function addBtn(o) { btns.push(o); drawBtn(o, kbNav && btns.length - 1 === sel); }
 function drawBtn(o, focused) {
@@ -1662,12 +1781,52 @@ function drawTitle() {
            act: function () { go('daily'); } });
   addBtn({ x: 60, y: 408, w: 116, h: 46, label: 'HANGAR', col: '#ffb627', act: function () { go('hangar'); } });
   addBtn({ x: 184, y: 408, w: 116, h: 46, label: 'SHOP', col: '#a6ff3d', act: function () { shopNotice = null; go('shop'); } });
-  addBtn({ x: 60, y: 464, w: 240, h: 40, label: 'HOW TO PLAY', col: '#8a5cff', size: 13, act: function () { go('howto'); } });
+  addBtn({ x: 60, y: 464, w: 116, h: 40, label: 'RANKS', col: '#ffd23d', size: 13, act: function () { go('ranks'); syncScore(); loadBoard(lbTab, true); } });
+  addBtn({ x: 184, y: 464, w: 116, h: 40, label: 'HOW TO PLAY', col: '#8a5cff', size: 13, act: function () { go('howto'); } });
   txt('BEST  ' + String(hi).padStart(6, '0'), W / 2, 528, 14, '#ffd23d', 'center', 700);
   if (streakNow() > 0) txt('Daily streak: ' + streakNow() + (streakNow() === 1 ? ' day' : ' days'), W / 2, 548, 11, '#ff9cf6', 'center', 500);
   txt('Drag to steer. Your ship fires by itself.', W / 2, 574, 12, '#b9b3e8', 'center', 500);
   txt(touchUI ? 'Tap NOVA or use a second finger to fire Nova' : 'Keys: arrows or A/D, X Nova, P pause, M sound', W / 2, 593, 12, '#8f86c9', 'center', 500);
   if (!touchUI) txt('Menus: arrow keys and Enter, Esc goes back', W / 2, 610, 11, '#6f68a8', 'center', 500);
+}
+function drawRanks() {
+  txt('RANKS', W / 2, 40, 26, '#ffd23d', 'center', 700);
+  var cName = countryName(save.pcc);
+  addBtn({ x: 20, y: 64, w: 156, h: 38, label: 'WORLD', primary: lbTab === 'world', col: '#27e8ff', size: 14, act: function () { lbTab = 'world'; loadBoard('world'); } });
+  addBtn({ x: 184, y: 64, w: 156, h: 38, label: flag(save.pcc) + ' ' + (cName.length > 12 ? save.pcc : cName.toUpperCase()), primary: lbTab === 'country', col: '#ff3df0', size: 14,
+           act: function () { lbTab = 'country'; loadBoard('country'); } });
+  txt(flag(save.pcc) + '  ' + save.pname, 22, 124, 14, '#f2f0ff', 'left', 700);
+  addBtn({ x: 262, y: 110, w: 78, h: 28, label: 'EDIT', col: '#ffb627', size: 12, act: function () { openProfile(); } });
+  loadBoard(lbTab);
+  var d = lbData[lbKey(lbTab)] || { status: 'loading' };
+  rr(14, 146, 332, 388, 12); ctx.fillStyle = 'rgba(16,8,46,0.78)'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = 'rgba(138,92,255,0.5)'; ctx.stroke();
+  if (d.status === 'off') {
+    txt('ONLINE RANKS COMING SOON', W / 2, 300, 15, '#ffd23d', 'center', 700);
+    wrapTxt('The leaderboard server is not connected yet. Your best score (' + (save.lbBest | 0).toLocaleString('en-US') + ') is saved and will be sent when it is.', W / 2, 330, 280, 16, 12, '#b9b3e8', 'center');
+  } else if (!d.top || !d.top.length) {
+    txt(d.status === 'loading' ? 'Loading...' : d.status === 'err' ? 'Could not reach the leaderboard.' : 'No scores yet. Be the first!', W / 2, 300, 14, d.status === 'err' ? '#ff5d73' : '#b9b3e8', 'center', 500);
+    if (d.status === 'err') addBtn({ x: 120, y: 322, w: 120, h: 36, label: 'RETRY', col: '#27e8ff', size: 13, act: function () { loadBoard(lbTab, true); } });
+  } else {
+    txt('#', 26, 162, 10, '#8f86c9', 'left', 700); txt('PILOT', 74, 162, 10, '#8f86c9', 'left', 700);
+    txt('LV', 250, 162, 10, '#8f86c9', 'right', 700); txt('SCORE', 334, 162, 10, '#8f86c9', 'right', 700);
+    var n = Math.min(20, d.top.length);
+    for (var i = 0; i < n; i++) {
+      var r = d.top[i], y = 180 + i * 17.4, mine = r.pid === save.pid;
+      if (mine) { rr(18, y - 8.5, 324, 17, 6); ctx.fillStyle = 'rgba(255,210,61,0.22)'; ctx.fill(); }
+      var rc = i === 0 ? '#ffd23d' : i === 1 ? '#dfe6ff' : i === 2 ? '#ffb07a' : '#b9b3e8';
+      txt(String(i + 1), 26, y, 12, rc, 'left', 700);
+      txt(flag(r.country), 50, y, 12, '#ffffff', 'left', 500);
+      txt(String(r.name || '').slice(0, 16), 74, y, 12, mine ? '#ffd23d' : '#f2f0ff', 'left', mine ? 700 : 500);
+      txt(String(r.level | 0), 250, y, 11, '#8f86c9', 'right', 500);
+      txt((r.score | 0).toLocaleString('en-US'), 334, y, 12, mine ? '#ffd23d' : '#f2f0ff', 'right', 700);
+    }
+  }
+  var me = d.me, line = '';
+  if (me && me.rank) line = 'Your rank: #' + me.rank.toLocaleString('en-US') + (lbTab === 'world' ? ' in the world' : ' in ' + cName) + '  ·  best ' + (me.score | 0).toLocaleString('en-US');
+  else if (d.status === 'ok') line = 'Play a game to get on the board.';
+  if (lbSync === 'err') line = 'Offline: your best score will be sent later.';
+  if (line) txt(line, W / 2, 552, 11, '#ffd23d', 'center', 500);
+  addBtn({ x: 110, y: 572, w: 140, h: 44, label: 'BACK', col: '#8a5cff', act: function () { go('title'); } });
 }
 function drawHowto() {
   txt('HOW TO PLAY', W / 2, 44, 24, '#8a5cff', 'center', 700);
@@ -1916,7 +2075,9 @@ function drawOver() {
     addBtn({ x: 60, y: 404, w: 240, h: 54, label: 'PLAY AGAIN', primary: true, col: mode === 'daily' ? '#ff3df0' : '#27e8ff', size: 18, act: function () { startGame(mode); } });
     addBtn({ x: 60, y: 470, w: 116, h: 46, label: 'HANGAR', col: '#ffb627', act: function () { hangarTab = 'up'; go('hangar'); } });
     addBtn({ x: 184, y: 470, w: 116, h: 46, label: 'MENU', col: '#8a5cff', act: function () { go('title'); } });
+    addBtn({ x: 60, y: 528, w: 240, h: 40, label: 'RANKS', col: '#ffd23d', size: 13, act: function () { lbTab = 'world'; go('ranks'); loadBoard('world', true); } });
   }
+  if (mode === 'normal' && lbReady() && score > 0 && score >= save.lbBest) txt(lbSync === 'sent' ? 'New best sent to the leaderboard' : lbSync === 'err' ? 'Offline: best score will be sent later' : 'Sending your best score...', W / 2, 590, 11, '#ffd23d', 'center', 500);
 }
 function drawRevive() {
   drawOverlayDim(0.75);
@@ -1953,8 +2114,8 @@ function draw() {
   if (shake > 0) ctx.translate(rnd(-1, 1) * shake * 14, rnd(-1, 1) * shake * 14);
   drawBackground();
   btns = [];
-  if (state === 'title' || state === 'howto' || state === 'hangar' || state === 'daily' || state === 'shop') {
-    if (state === 'title') drawTitle(); else if (state === 'howto') drawHowto(); else if (state === 'hangar') drawHangar(); else if (state === 'shop') drawShop(); else drawDaily();
+  if (state === 'title' || state === 'ranks' || state === 'howto' || state === 'hangar' || state === 'daily' || state === 'shop') {
+    if (state === 'title') drawTitle(); else if (state === 'ranks') drawRanks(); else if (state === 'howto') drawHowto(); else if (state === 'hangar') drawHangar(); else if (state === 'shop') drawShop(); else drawDaily();
     for (var fi = 0; fi < floats.length; fi++) { var ff = floats[fi]; ctx.save(); ctx.globalAlpha = clamp(ff.t * 2, 0, 1); txt(ff.text, ff.x, ff.y, 12, ff.col, 'center', 700); ctx.restore(); }
     ctx.restore(); if (sel >= btns.length) sel = Math.max(0, btns.length - 1); return;
   }
@@ -2045,6 +2206,7 @@ function endPointer(e) { if (e.pointerId === steerId) steerId = null; }
 cv.addEventListener('pointerup', endPointer);
 cv.addEventListener('pointercancel', endPointer);
 window.addEventListener('keydown', function (e) {
+  if (profEl) { if (e.code === 'Escape') { var pcb = document.getElementById('pcancel'); if (pcb) pcb.click(); } return; }
   var k = e.code;
   touchUI = false;
   if (state === 'cine') { if ((k === 'Space' || k === 'Enter' || k === 'Escape') && cine && cine.t > 0.6) { e.preventDefault(); cine.t = Math.max(cine.t, CINE_DUR - 0.35); } return; }
@@ -2055,7 +2217,7 @@ window.addEventListener('keydown', function (e) {
     if (k === 'Space' || k === 'Enter') { e.preventDefault(); initAudio(); if (state === 'over' && stateT < 0.6) return; if (btns[sel]) pressBtn(btns[sel]); return; }
     if (k === 'Escape' || k === 'Backspace') {
       if (state === 'shop' && shopNotice) shopNotice = null;
-      else if (state === 'howto' || state === 'hangar' || state === 'daily' || state === 'shop') go('title');
+      else if (state === 'ranks' || state === 'howto' || state === 'hangar' || state === 'daily' || state === 'shop') go('title');
       else if (state === 'revive') gameOver(); else if (state === 'paused') state = 'play';
       return;
     }
@@ -2100,6 +2262,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 P = newPlayer();
+syncScore();
 requestAnimationFrame(frame);
 })();
 </script>
