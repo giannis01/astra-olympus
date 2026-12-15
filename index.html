@@ -177,6 +177,11 @@ function findId(list, id) { for (var i = 0; i < list.length; i++) if (list[i].id
 /* Android app (Google Play build) sets this in its user agent. Real payments and ads are not connected yet,
    so inside the app the paid shop and the placeholder ad stay hidden until a real store or ad wrapper is added. */
 var APP = /AstraOlympusAndroid/.test(navigator.userAgent || '');
+/* Bridge to the Play app (window.AstraOlympusAndroid): it shows an AdMob ad after a game over (time-capped in the app)
+   and Google's ad privacy choices form. Does nothing on the website. */
+function nativeApp() { return window.AstraOlympusAndroid || null; }
+function nativeGameOver() { var n = nativeApp(); if (n && n.onGameOver) { try { n.onGameOver(); } catch (e) {} } }
+function adPrivacyNeeded() { var n = nativeApp(); try { return !!(n && n.privacyOptionsRequired && n.privacyOptionsRequired()); } catch (e) { return false; } }
 function storeHidden() { return APP && !(window.AstraOlympusStore && typeof window.AstraOlympusStore.buy === 'function'); }
 function adsEnabled() { /* hook for future optional ads */
   if (APP && !(window.AstraOlympusAds && typeof window.AstraOlympusAds.showRewarded === 'function')) return false;
@@ -624,6 +629,7 @@ function bossAttack(bs, sp, kk) {
 }
 function gameOver() {
   state = 'over'; stateT = 0; sel = 0;
+  nativeGameOver();
   if (score > hi) { hi = score; try { localStorage.setItem('neonArmadaHi', String(hi)); } catch (e) {} }
   if (mode === 'normal') recordBest(score, level);
   var fromScore = Math.floor(score / 400), dailyBonus = 0;
@@ -1798,6 +1804,7 @@ function drawTitle() {
   txt('Drag to steer. Your ship fires by itself.', W / 2, 574, 12, '#b9b3e8', 'center', 500);
   txt(touchUI ? 'Tap NOVA or use a second finger to fire Nova' : 'Keys: arrows or A/D, X Nova, P pause, M sound', W / 2, 593, 12, '#8f86c9', 'center', 500);
   if (!touchUI) txt('Menus: arrow keys and Enter, Esc goes back', W / 2, 610, 11, '#6f68a8', 'center', 500);
+  else if (adPrivacyNeeded()) addBtn({ x: 120, y: 604, w: 120, h: 26, label: 'AD PRIVACY', size: 10, col: '#6f68a8', act: function () { var n = nativeApp(); try { n.showPrivacyOptions(); } catch (e) {} } });
 }
 function drawRanks() {
   txt('RANKS', W / 2, 40, 26, '#ffd23d', 'center', 700);
